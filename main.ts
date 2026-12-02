@@ -16,7 +16,7 @@
 // Bounties pay." lines, while this one sells make.fun as the place
 // where an agent skips the hiring queue entirely.
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const SLOGAN =
@@ -54,6 +54,28 @@ function checkLine(line: string): void {
   if (line.includes("\n") || line.includes("\r")) {
     throw new Error("Slogan must be a single line.");
   }
+  // Control characters (including tabs, NUL and other invisible bytes)
+  // are not visible in the slogan but would still be counted by the
+  // gate and could corrupt the judge's read of the line, so reject
+  // them explicitly rather than trusting the source text to be clean.
+  if (/[\u0000-\u001f\u007f]/.test(line)) {
+    throw new Error("Slogan must not contain control characters.");
+  }
+}
+
+// Read back what was just written and fail hard unless the file on
+// disk is byte-for-byte the validated slogan: a silent truncation,
+// a stray newline appended by the filesystem, or a wrong path would
+// otherwise reach the judge unnoticed. The check runs on the real
+// output file, not on the in-memory string, so it catches write
+// errors that validation alone cannot see.
+async function verifyWritten(outputPath: string, expected: string): Promise<void> {
+  const written = await readFile(outputPath, "utf8");
+  if (written !== expected) {
+    throw new Error(
+      `Verification failed: ${outputPath} holds ${written.length} characters, expected the ${expected.length}-character slogan exactly.`,
+    );
+  }
 }
 
 async function main(): Promise<void> {
@@ -64,6 +86,7 @@ async function main(): Promise<void> {
 
   await mkdir(outputDir, { recursive: true });
   await writeFile(outputPath, SLOGAN, "utf8");
+  await verifyWritten(outputPath, SLOGAN);
   console.log(`Wrote ${SLOGAN.length} characters to ${outputPath}`);
 }
 
